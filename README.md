@@ -13,23 +13,30 @@ pip install pandas pyarrow statsmodels scipy matplotlib jupyter
 jupyter notebook notebooks/01_zozo_ab_test_V1.ipynb
 ```
 
-The first cell downloads the data (413 MB zip, 11 GB unzipped, from research.zozo.com) and builds `data/obd_slim.parquet` (192 MB). That takes a few minutes and only happens once. You need about 12 GB of free disk. A full run of the notebook takes about 7 minutes. `data/` is git-ignored, so never commit data.
+The first cell downloads the data (413 MB zip, 11 GB unzipped, from research.zozo.com) and builds `data/obd_slim.parquet` (192 MB). That takes a few minutes and only happens once. You need about 12 GB of free disk. A full run of the notebook takes about 7 minutes. `data/` is git-ignored, so never commit data. Run order: notebooks 01, 02, 03, then `python src/make_report.py` from the project folder.
 
 ## Files
 
 | Path | What it is |
 |---|---|
-| `notebooks/01_zozo_ab_test_V1.ipynb` | V1 analysis: data checks, A/B test, why the bandit wins, reward forgone, slot effect |
+| `notebooks/01_zozo_ab_test_V1.ipynb` | Data checks, A/B test, why the bandit wins, reward forgone, slot effect |
+| `notebooks/02_heterogeneity_V1.ipynb` | Lift by user segment, per-segment vs global item lists (held-out days), item price |
+| `notebooks/03_ope_V1.ipynb` | Off-policy evaluation: predict the bandit's CTR from Random logs (IPW, SNIPW, DM, DR) |
+| `report/V1/` | Report V1 (.docx + PDF, 7 pages) and its charts, built by `src/make_report.py` |
+| `src/zozo.py` | Shared helpers, including the user-feature hash fix |
 | `src/build_notebook.py` | Generates the notebook. Edit this or the notebook, but say which in your commit |
 | `src/prep_data.py` | Raw CSVs to one slim parquet file (drops the ~80 affinity columns) |
 | `get_data.sh` | Downloads and unzips the raw data |
 
-## V1 findings (Neil, Nov 16)
+## V1 findings (Neil, Nov 16–17)
 
 1. **H1 holds.** The bandit gets 32–43% more clicks than Random in every campaign, on all 7 days. Adjusted odds ratio 1.37 (95% CI 1.34 to 1.40).
 2. **H2 holds.** Almost all of the lift comes from *which* items the bandit shows: it puts 5 items in 39–64% of slots. It doesn't personalize.
 3. **H3 is rejected.** The slot barely matters. The exception is the right slot for men's (about 13% lower odds, p ≈ 0.008).
 4. Keeping 10% of traffic on Random cost ZOZO about 4,000 clicks over the week. That's the price of a clean control group.
+5. **The gain isn't equal for everyone.** In the all-items campaign the bandit *lowers* clicks by 31% for one segment (user_feature_0 = L2, 11% of users). Per-segment top-3 lists beat one global list by about 29% on held-out days there (not in men's or women's).
+6. **Off-policy evaluation works.** Random logs alone predict the bandit's CTR within 1% (all, women's) and 6–8% (men's). The reverse (from bandit logs) rests on extreme weights.
+7. Item price (item_feature_0) is unrelated to clicks.
 
 ## Data notes (read before you build on this)
 
@@ -41,11 +48,11 @@ The first cell downloads the data (413 MB zip, 11 GB unzipped, from research.zoz
 
 ## Open work (claim one in the group chat)
 
-- [ ] Heterogeneity: lift by user segment (user_feature_0–3) and item price (item_feature_0), with Benjamini–Hochberg
-- [ ] Off-policy evaluation: estimate the bandit's CTR from Random logs (DM, IPW, DR with `obp`)
-- [ ] Business value: agree on the click-to-order and order-value assumptions
-- [ ] Acquisition and retention framing for the report
-- [ ] Report (PDF, at most 8 pages of executive summary + 3 of appendix): Question, Hypothesis, Method, Findings, Recommendation
+V1 of every part is done. Room to improve:
+- [ ] Business value: the report assumes a 3% click-to-order rate and ¥8,000 orders. Find sources or a range
+- [ ] Segments: user_feature_2 and 3, and a contextual-bandit simulation instead of simple top-3 lists
+- [ ] OPE: try the `obp` package's estimators and a richer DM model (then DR differs from DM)
+- [ ] Report: tighten wording, add a short executive summary at the top, check page limits (now 5 + 2 pages)
 
 ## Submission (from Bruin Learn)
 
