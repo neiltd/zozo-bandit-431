@@ -124,7 +124,7 @@ cA = savefig(fig, "cA_daily.png")
 doc = new_doc(line_spacing=1.0)
 title_block(doc, ["MGMTMSA 431 Internet Customer Analytics",
                   "Who wins when a recommender learns? Evidence from ZOZOTOWN's bandit experiment"],
-            "Mohamed Ali, Thanapol Doungsaeng, Sharon Kim, Yang Liu, version 1, November 2026", size=13)
+            "Mohamed Ali, Thanapol Doungsaeng, Sharon Kim, Yang Liu, November 2026", size=13)
 
 h1(doc, "1. Question")
 para(doc, "ZOZOTOWN, Japan's largest online fashion store, shows a small recommendation widget with three item slots. "
@@ -135,7 +135,7 @@ para(doc, "We take ZOZO's view and ask three questions. Does the bandit win more
      "for every customer? And what should ZOZO do next with its recommender?")
 
 h1(doc, "2. Data")
-para(doc, f"We use the full Open Bandit Dataset (Saito et al., 2021), which ZOZO released from this experiment. It has {len(df)/1e6:.1f} million rows after cleaning. "
+para(doc, f"We use the full Open Bandit Dataset [1], which ZOZO released from this experiment. It has {len(df)/1e6:.1f} million rows after cleaning. "
      "Each row is one item shown in one slot, with whether the visitor clicked, the probability that the policy picked that item for that slot (the propensity score), "
      "four hashed user features and the item's identity. The test ran for 7 days (November 24 to 30, 2019) in three separate campaigns: all items (80 items), "
      "men's (34) and women's (46). Each impression was randomly routed to the bandit (90% of traffic) or to Random (10%).")
@@ -221,11 +221,17 @@ para(doc, f"Using only the Random logs, every estimator predicts the bandit's cl
      "The reverse direction shows why the random slice matters: estimating Random's click rate from the bandit's logs puts close to 40% of the total weight on just 1% of rows, because the bandit "
      "has nearly stopped showing some items (Appendix A4). Offline evaluation needs logs from a policy that keeps exploring.")
 
+AOV = 8973                        # ZOZO FY2019 Q3 (Oct-Dec 2019) average order value, IR deck Apr 27 2020, slide 15
+CR_LO, CR_MID, CR_HI = 0.01, 0.02, 0.03
+def yen(clicks, cr): return clicks * cr * AOV / 1e6
 h1(doc, "6. Recommendations")
 para(doc, f"Over the test week, the widget served {len(df)/1e6:.1f} million item views. Running all of them on the bandit instead of Random would add about "
      f"{extra_week:,.0f} clicks a week, roughly 1,500 per million views. Keeping 10% of traffic on Random cost about {cost_control:,.0f} clicks over the week. "
-     "Turning clicks into revenue needs assumptions the data can't check: at an assumed 3% click-to-order rate and ¥8,000 average order, the bandit's extra clicks "
-     f"are worth about ¥{extra_week*0.03*8000/1e6:.1f} million a week, and the control group cost about ¥{cost_control*0.03*8000/1e6:.1f} million.")
+     f"The data has no orders, so revenue needs two outside numbers. ZOZO reported an average order value of ¥{AOV:,} for October to December 2019, the quarter of the test [2]. "
+     f"For click-to-order we use {CR_MID:.0%}, close to the 2.1% visit-to-order rate estimated for ZOZOTOWN [3], with a range of {CR_LO:.0%} to {CR_HI:.0%}, the usual e-commerce range [4]. "
+     f"On that basis the bandit's extra clicks are worth about ¥{yen(extra_week, CR_MID):.1f} million a week (¥{yen(extra_week, CR_LO):.1f} to {yen(extra_week, CR_HI):.1f} million), "
+     f"and the control group cost about ¥{yen(cost_control, CR_MID):.1f} million (¥{yen(cost_control, CR_LO):.1f} to {yen(cost_control, CR_HI):.1f} million). "
+     "A click on a recommendation is not a visit, so these are rough orders of magnitude, not forecasts.")
 bullet(doc, "Keep the bandit as the default for the whole widget. Its gain is large, consistent every day, and comes at a modest learning cost.", lead="1. Ship the bandit.")
 bullet(doc, "In the all-items campaign, the bandit's single list for everyone loses clicks for about 11% of users. A contextual bandit, or simply a separate item list "
        "per segment, should recover them and lift the campaign further. Test it first on the all-items campaign, where the catalog and audience are broadest; "
@@ -276,10 +282,16 @@ para(doc, "DM equals DR here because the direct-method model is the item-by-slot
      "Reverse direction (Random's rate from bandit logs): " + "; ".join(
          f"{LABEL[r.campaign]} {r._2:.3f}% IPW vs {r._1:.3f}% actual, largest weight {r._4:,.0f}" for r in rev.itertuples(index=False)) + ".")
 
-h2(doc, "A5. Code and data")
+h2(doc, "A5. Code, data and sources")
 para(doc, "All code, from download to every number in this report, is in the team repository (notebooks 01 to 03 and src/make_report.py). "
-     "The notebooks download the data from research.zozo.com themselves. Source: Saito, Aihara, Matsutani and Narita (2021), "
-     "Open Bandit Dataset and Pipeline, NeurIPS Datasets and Benchmarks; data licensed CC BY 4.0.")
+     "The notebooks download the data from research.zozo.com themselves; the data is licensed CC BY 4.0.")
+for ref in [
+    "[1] Saito, Y., Aihara, S., Matsutani, M. and Narita, Y. (2021). Open Bandit Dataset and Pipeline. NeurIPS Datasets and Benchmarks Track. arXiv:2008.07146.",
+    "[2] ZOZO, Inc. (2020). Financial Results Presentation, FY2019 Q4 (April 27, 2020), slide 15: average order value by quarter. corp.zozo.com/en/ir/files/pdf/2003_4Q_web_E.pdf",
+    "[3] ECDB. ZOZOTOWN transaction KPIs (conversion rate 2.1%, modelled estimate for 2025). ecdb.com/resources/sample-data/retailer/zozo/transaction-kpis",
+    "[4] Stripe. Improving conversion rates for Japanese ecommerce sites (average e-commerce conversion of about 1% to 3%). stripe.com/resources/more/improving-ecommerce-conversion-rates-in-japan",
+]:
+    para(doc, ref)
 
 docx, pdf = save(doc, OUT / f"{NAME}.docx")
 print(docx, pdf)

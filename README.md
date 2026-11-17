@@ -22,7 +22,7 @@ The first cell downloads the data (413 MB zip, 11 GB unzipped, from research.zoz
 | `notebooks/01_zozo_ab_test_V1.ipynb` | Data checks, A/B test, why the bandit wins, reward forgone, slot effect |
 | `notebooks/02_heterogeneity_V1.ipynb` | Lift by user segment, per-segment vs global item lists (held-out days), item price |
 | `notebooks/03_ope_V1.ipynb` | Off-policy evaluation: predict the bandit's CTR from Random logs (IPW, SNIPW, DM, DR) |
-| `report/V1/` | Report V1 (.docx + PDF, 7 pages) and its charts, built by `src/make_report.py` |
+| `report/V1/` | Report V1, written as a complete final draft (.docx + PDF, 7 pages) and its charts, built by `src/make_report.py` |
 | `src/zozo.py` | Shared helpers, including the user-feature hash fix |
 | `src/build_notebook.py` | Generates the notebook. Edit this or the notebook, but say which in your commit |
 | `src/prep_data.py` | Raw CSVs to one slim parquet file (drops the ~80 affinity columns) |
@@ -32,10 +32,10 @@ The first cell downloads the data (413 MB zip, 11 GB unzipped, from research.zoz
 
 1. **H1 holds.** The bandit gets 32–43% more clicks than Random in every campaign, on all 7 days. Adjusted odds ratio 1.37 (95% CI 1.34 to 1.40).
 2. **H2 holds.** Almost all of the lift comes from *which* items the bandit shows: it puts 5 items in 39–64% of slots. It doesn't personalize.
-3. **H3 is rejected.** The slot barely matters. The exception is the right slot for men's (about 13% lower odds, p ≈ 0.008).
-4. Keeping 10% of traffic on Random cost ZOZO about 4,000 clicks over the week. That's the price of a clean control group.
-5. **The gain isn't equal for everyone.** In the all-items campaign the bandit *lowers* clicks by 31% for one segment (user_feature_0 = L2, 11% of users). Per-segment top-3 lists beat one global list by about 29% on held-out days there (not in men's or women's).
-6. **Off-policy evaluation works.** Random logs alone predict the bandit's CTR within 1% (all, women's) and 6–8% (men's). The reverse (from bandit logs) rests on extreme weights.
+3. **H4 is rejected.** The slot barely matters. The exception is the right slot for men's (about 13% lower odds, p ≈ 0.008).
+4. Keeping 10% of traffic on Random cost ZOZO about 4,000 clicks over the week, about ¥0.7 million (range ¥0.4–1.1 million). The bandit's extra clicks are worth about ¥7.2 million a week (¥3.6–10.8 million). Sources: ZOZO's ¥8,973 average order value for Oct–Dec 2019 and a 2% click-to-order rate (range 1–3%); see report appendix A5.
+5. **H3 is rejected: the gain isn't equal for everyone.** In the all-items campaign the bandit *lowers* clicks by 31% for one segment (user_feature_0 = L2, 11% of users). Per-segment top-3 lists beat one global list by about 29% on held-out days there (not in men's or women's).
+6. **H5 holds: off-policy evaluation works.** Random logs alone predict the bandit's CTR within 1% (all, women's) and 6–8% (men's). The reverse (from bandit logs) rests on extreme weights.
 7. Item price (item_feature_0) is unrelated to clicks.
 
 ## Data notes (read before you build on this)
@@ -49,7 +49,7 @@ The first cell downloads the data (413 MB zip, 11 GB unzipped, from research.zoz
 ## Open work (claim one in the group chat)
 
 V1 of every part is done. Room to improve:
-- [ ] Business value: the report assumes a 3% click-to-order rate and ¥8,000 orders. Find sources or a range
+- [x] Business value: average order value now from ZOZO's own results (¥8,973, Oct–Dec 2019); click-to-order is 2% with a 1–3% range from public benchmarks. A better click-to-order source (a recommender-specific study) would still help
 - [ ] Segments: user_feature_2 and 3, and a contextual-bandit simulation instead of simple top-3 lists
 - [ ] OPE: try the `obp` package's estimators and a richer DM model (then DR differs from DM)
 - [ ] Report: tighten wording, add a short executive summary at the top, check page limits (now 5 + 2 pages)
