@@ -20,7 +20,7 @@ MGMTMSA 431 Internet Customer Analytics, team project (Yang Liu, Sharon Kim, Mo,
 **Hypotheses.**
 - H1: Thompson Sampling gets a higher click-through rate than Random in every campaign.
 - H2: Its gain comes from showing better items, not from matching items to users (Bernoulli TS ignores user features).
-- H3: Under Random, the center slot gets more clicks than the edges for the same item.
+- H5 (the report's numbering): Under Random, the center slot gets more clicks than the edges for the same item. H3 and H4 (segments, profiled vs unprofiled visitors) are in notebooks 02 and 04.
 
 **What V1 covers:** the data-quality checks from the project plan, the core A/B test, why the bandit wins, reward forgone, and the slot effect. **What it leaves for the team:** user-segment heterogeneity and off-policy evaluation (section 6).
 
@@ -309,13 +309,13 @@ md("""
 **Findings (V1)**
 1. The bandit lifts click-through by 32–43% in all three campaigns. It wins on all 7 days and survives adjustment for slot, day and campaign.
 2. Almost all of the lift comes from which items it shows. It concentrates on a handful of popular items and doesn't personalize.
-3. H3 is rejected: slot position has almost no causal effect on clicks, except possibly a weaker right slot for men.
+3. H5 is not supported: slot position has almost no causal effect on clicks, except possibly a weaker right slot for men.
 4. The experiment looks clean: a steady 10/90 split and balanced users across policies.
 
 **Next steps (open for the team)**
 - **Acquisition and retention framing:** the report must tie clicks to acquiring or keeping customers. Agree on the wording early.
 - **Heterogeneity (plan §2):** does the lift differ by user segment (user_feature_0–3, 9 to 16 levels each) and item price (item_feature_0)? Policy × segment interactions with Benjamini–Hochberg. Given finding 2, segments where the popular items fit poorly should show a smaller lift.
-- **Off-policy evaluation (plan §3):** estimate the bandit's CTR from Random logs only (DM, IPW, DR with `obp`) and compare with its real 0.50%.
+- **Off-policy evaluation (plan §3):** estimate the bandit's CTR from Random logs only and compare with its real 0.478%. Done in notebook 03.
 - **Business value (§5):** agree on the conversion and order-value assumptions.
 - **Report:** 8-page executive summary + 3-page appendix, due Tue Dec 15, 11:59pm.
 

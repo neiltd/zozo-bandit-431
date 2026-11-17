@@ -38,7 +38,7 @@ build("notebooks/02_heterogeneity_V1.ipynb", [
 
 Notebook 01 found that the bandit wins by showing a few popular items to everyone (H2). If that's true, users whose taste differs from the crowd should gain less, or even lose. This notebook tests that, then asks the business question that follows: would picking items **per user segment** beat one global list?
 
-**Data step.** The hashed user features don't match between the Random and bandit files. The mismatched level is the same ~35% of users in all four features, so it looks like users with no profile data. `align_user_features()` in `src/zozo.py` maps it within each campaign and labels it `unknown`; the other levels become L1, L2, … by size. Segments are compared **within** a campaign only, because hashes also differ across campaigns.
+**Data step.** The hashed user features don't match between the Random and bandit files. The mismatched level is the same visitors in all four (35% of all-items rows, 29% of men's, 23% of women's; 30% overall) features, so it looks like users with no profile data. `align_user_features()` in `src/zozo.py` maps it within each campaign and labels it `unknown`; the other levels become L1, L2, … by size. Segments are compared **within** a campaign only, because hashes also differ across campaigns.
 """),
 ("code", SETUP),
 ("code", """
@@ -173,6 +173,9 @@ Running a live test costs clicks (notebook 01: about 4,000 over the week). **Off
 
 Here the DM model is the item × slot average, which fits the logs perfectly, so DR's correction is zero and DM = DR. Confidence intervals come from 300 bootstrap draws.
 """),
+("md", """
+**Caveat from the team review.** The evaluation policy here is the bandit's own item-by-slot shares over the whole week, so this is not a prediction made before launch. With uniform logging and a policy that ignores user features, IPW reduces to the item-mix calculation in notebook 01, so the two are one result, not two. Read this notebook as a replication of the benchmark in Saito et al. (2021). A real pre-launch test would simulate the bandit on Nov 24–27 only (for example with the `obp` package) and score it on Nov 28–30. That is open work in the README.
+"""),
 ("code", SETUP),
 ("code", """
 rng = np.random.default_rng(42)
@@ -244,7 +247,7 @@ rev.round(3)
 """),
 ("md", """
 ## Summary
-1. From the Random logs alone, OPE predicts the bandit's click rate within 1% (all items, women's) and 6% (men's).
+1. From the Random logs alone, OPE predicts the bandit's click rate within 1% (all items, women's) and 6–8% (men's).
 2. The reverse (bandit logs to Random) works on average but leans on a few extreme weights.
 3. Implication for ZOZO: a small, permanent random slice makes it possible to test new recommenders offline before risking live traffic.
 """),

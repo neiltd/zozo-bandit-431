@@ -19,7 +19,7 @@ def load(path="data/obd_slim.parquet"):
 
 def align_user_features(df):
     """The Random and bandit files hash one level of each user feature differently. It is
-    the same ~35% of users in all four features, so it looks like users with no profile
+    the same visitors in all four (35% of all-items rows, 29% of men's, 23% of women's; 30% overall) features, so it looks like users with no profile
     data. Within each campaign (hashes also differ across campaigns), map each bandit-only
     hash to the Random-only hash with the closest share, label that level 'unknown', and
     label the rest by share within the campaign: 'L1' = largest known level, and so on."""
