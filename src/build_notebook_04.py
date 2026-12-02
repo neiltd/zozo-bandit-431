@@ -18,7 +18,8 @@ Checks added after the team review of report V1. Each one tests whether a headli
 
 Results go to `results/robustness_*.csv` and feed `src/make_report.py`."""),
 code("""import os, sys
-os.chdir("..")
+if os.path.basename(os.getcwd()) == "notebooks":
+    os.chdir("..")  # run everything from the project folder
 sys.path.insert(0, "src")
 import numpy as np, pandas as pd
 from scipy import stats

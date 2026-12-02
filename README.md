@@ -8,23 +8,35 @@ The team plan lives in the Google Doc "431 Internet Customer Project Plan". This
 
 ## How to run
 
+Tested with Python 3.13 on macOS. From the project folder:
+
 ```sh
-pip install pandas pyarrow statsmodels scipy matplotlib jupyter
-jupyter notebook notebooks/01_zozo_ab_test_V1.ipynb
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+jupyter nbconvert --to notebook --execute --inplace notebooks/01_zozo_ab_test_V1.ipynb
+jupyter nbconvert --to notebook --execute --inplace notebooks/02_heterogeneity_V1.ipynb
+jupyter nbconvert --to notebook --execute --inplace notebooks/03_ope_V1.ipynb
+jupyter nbconvert --to notebook --execute --inplace notebooks/04_robustness_V1.ipynb
+python src/make_report.py
 ```
 
-The first cell downloads the data (413 MB zip, 11 GB unzipped, from research.zozo.com) and builds `data/obd_slim.parquet` (192 MB). That takes a few minutes and only happens once. You need about 12 GB of free disk. A full run of the notebook takes about 7 minutes. `data/` is git-ignored, so never commit data. Run order: notebooks 01, 02, 03, 04, then `python src/make_report.py` from the project folder (it exports the PDF through Microsoft Word for real Times New Roman, and falls back to LibreOffice).
+- Run the notebooks in this order (01 to 04), then the report. Each notebook works whether you start it from the project folder or from `notebooks/`.
+- Notebook 01's first cell downloads the data (413 MB zip, 11 GB unzipped, from research.zozo.com) and builds `data/obd_slim.parquet`. You need about 12 GB of free disk. The download happens once.
+- `src/make_report.py` writes the report to `report/V1/` as .docx and PDF. The PDF needs LibreOffice (`soffice`); without it you get the .docx only. On a Mac with Microsoft Word it re-exports the PDF through Word for real Times New Roman.
+- `data/` is git-ignored, so never commit data.
 
 ## Files
 
 | Path | What it is |
 |---|---|
 | `notebooks/01_zozo_ab_test_V1.ipynb` | Data checks, A/B test, why the bandit wins, reward forgone, slot effect |
-| `notebooks/02_heterogeneity_V1.ipynb` | Lift by user segment, per-segment vs global item lists (held-out days), item price |
+| `notebooks/02_heterogeneity_V1.ipynb` | Lift by user segment, per-segment vs global item lists (held-out days, with a paired comparison and by-day results), item price |
 | `notebooks/03_ope_V1.ipynb` | Off-policy evaluation: predict the bandit's CTR from Random logs (IPW, SNIPW, DM, DR); see the caveat cell |
-| `notebooks/04_robustness_V1.ipynb` | Day-level test, clustered odds ratio, no-profile vs profiled visitors, L2 by day, BH without duplicates, Cochran's Q with I², greedy vs bandit |
-| `report/V1/` | Report V1, written as a complete final draft (.docx + PDF, 7 pages) and its charts, built by `src/make_report.py` |
+| `notebooks/04_robustness_V1.ipynb` | Day-level test, clustered odds ratio, Group U vs other visitors, L2 by day, BH without duplicates, Cochran's Q with I², greedy vs bandit |
+| `report/V1/` | Report V1.2 (current; earlier versions kept), a complete final draft (.docx + PDF, 7 pages) and its charts, built by `src/make_report.py` |
 | `src/zozo.py` | Shared helpers, including the user-feature hash fix |
+| `src/house_doc.py` | Word formatting helpers used by `make_report.py` |
+| `requirements.txt` | Package versions the project was run with |
 | `src/build_notebook.py`, `build_notebooks_02_03.py`, `build_notebook_04.py` | Generate the notebooks. Edit these or the notebooks, but say which in your commit |
 | `src/prep_data.py` | Raw CSVs to one slim parquet file (drops the ~80 affinity columns) |
 | `get_data.sh` | Downloads and unzips the raw data |
@@ -34,12 +46,12 @@ The first cell downloads the data (413 MB zip, 11 GB unzipped, from research.zoz
 Numbering matches the report.
 
 1. **H1 holds.** The bandit gets 32–43% more clicks than Random in every campaign, on 21 of 21 campaign-days (day-level p < 0.001). Odds ratio 1.37 (95% CI 1.32 to 1.43, clustered by campaign-day).
-2. **H2 holds.** The lift comes from *which* items the bandit shows: item mix explains all of it (all items, women's) and 78% (men's). Five items take 39–64% of slots. On held-out days a greedy top-3 list beats the bandit in all items (0.55% vs 0.48%), but the bandit beats it in men's: the lecture's greedy vs Thompson Sampling trade-off.
-3. **H3 is rejected.** In all items, segment L2 (user_feature_0, 11% of traffic) gets 31% *fewer* clicks under the bandit, on 6 of 7 days. Per-segment top-3 lists beat one global list by about 29% on held-out days there (not in men's or women's at top-3; women's +10% at top-5).
-4. **H4 is rejected for all items.** Visitors with no profile data (an acquisition proxy) gain 36% vs 47% for profiled visitors (p = 0.01). Women's leans the same way (p = 0.08), men's shows no difference.
+2. **H2 holds.** The lift comes from *which* items the bandit shows: matching Random's CTR for the same item, day and slot reproduces 96–107% of the lift in every campaign (78% for men's without the day and slot adjustment). That is consistent with item mix explaining most or all of it; it's an accounting check, not a causal decomposition. Five items take 39–64% of slots. On held-out days a greedy top-3 list beats the bandit in all items (0.55% vs 0.48%), but the bandit beats it in men's: the lecture's greedy vs Thompson Sampling trade-off.
+3. **H3 is rejected.** In all items, segment L2 (user_feature_0, 11% of traffic) gets 31% *fewer* clicks under the bandit, on 6 of 7 days. Per-segment top-3 lists beat one global list by about 29% on held-out days there (paired difference +0.157 points, 95% CI +0.045 to +0.270; by day +39%, +45%, +3%) (not in men's or women's at top-3; women's +10% at top-5).
+4. **H4: suggestive only.** Group U (the level with one unusual hash in all four user features, possibly visitors with no profile) gains 36% vs 47% for everyone else in all items. p = 0.01 with impressions as the unit, but p = 0.08 with days as the unit, and the gains are almost equal in percentage points (+0.135 vs +0.148). Women's leans the same way (p = 0.08); men's shows no difference.
 5. **H5 is not supported.** The slot barely matters. The exception is the right slot for men's (about 13% lower odds, p = 0.008).
 6. Off-policy evaluation (notebook 03) is a supporting check, not a hypothesis: with a bandit that ignores user features it equals the item-mix calculation, so it replicates Saito et al. rather than testing anything new.
-7. Value: the bandit's extra clicks are worth about ¥7.2M a week in order value (¥3.6–10.8M); the Random slice cost about ¥0.7M. Based on ZOZO's ¥8,973 average order value (Oct–Dec 2019) and a 2% click-to-order rate (1–3%).
+7. Value: the bandit adds about 40,000 clicks a week over Random; the Random slice cost about 4,000. A yen figure (about ¥7.2M a week in order value) is only an illustration: it applies a 2% click-to-order rate borrowed from a visit-level estimate.
 
 ## Data notes (read before you build on this)
 

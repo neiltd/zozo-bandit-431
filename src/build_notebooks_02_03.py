@@ -15,7 +15,8 @@ def build(path, cells):
 
 SETUP = """
 import os, sys
-os.chdir("..")
+if os.path.basename(os.getcwd()) == "notebooks":
+    os.chdir("..")  # run everything from the project folder
 sys.path.insert(0, "src")
 import numpy as np, pandas as pd, matplotlib.pyplot as plt
 from scipy import stats
@@ -131,6 +132,44 @@ for c in CAMPAIGNS:
                      "global held-out clicks": gv[3], "segment held-out clicks": sv[3]})
 pers = pd.DataFrame(rows); pers.to_csv("results/personalization_holdout.csv", index=False)
 pers.round(3)
+"""),
+("code", """
+# Paired comparison: segment lists minus one global list, scored on the SAME held-out rows.
+# The difference is a linear combination of clicks, so its variance counts the overlap
+# between the two lists (rows showing items on both lists cancel). Assumes impressions are independent.
+def paired_diff(te, glob, seg_top):
+    w = te.user_feature_0.value_counts(normalize=True)
+    d = var = 0.0
+    for lv, g in te.groupby("user_feature_0"):
+        S, Gl = set(seg_top.get(lv, glob)), set(glob)
+        cell = g.groupby("item_id").click.agg(["sum", "size"])
+        inS, inG = cell.index.isin(list(S)), cell.index.isin(list(Gl))
+        coef = inS / cell["size"][inS].sum() - inG / cell["size"][inG].sum()
+        pj = cell["sum"] / cell["size"]
+        d += w[lv] * (coef * cell["sum"]).sum()
+        var += w[lv]**2 * (coef**2 * cell["size"] * pj * (1 - pj)).sum()
+    se = np.sqrt(var)
+    return d*100, (d - 1.96*se)*100, (d + 1.96*se)*100
+
+prow = []
+for c in CAMPAIGNS:
+    s = df[df.campaign == c]; R = s[s.policy == "random"]
+    tr, te = R[R.day.isin(train)], R[~R.day.isin(train)]
+    for K in [3, 5]:
+        glob = tr.groupby("item_id").click.mean().nlargest(K).index
+        seg_top = {lv: (g.groupby("item_id").click.mean().nlargest(K).index if len(g) >= 5000 else glob)
+                   for lv, g in tr.groupby("user_feature_0")}
+        diff, lo, hi = paired_diff(te, glob, seg_top)
+        row = {"campaign": c, "K": K, "diff pp": diff, "diff CI low": lo, "diff CI high": hi}
+        for day, t in te.groupby("day"):   # each held-out day on its own
+            gv, sv = policy_value(t, lambda lv: glob), policy_value(t, lambda lv: seg_top.get(lv, glob))
+            row[f"segment vs global % {day[5:]}"] = (sv[0]/gv[0] - 1)*100
+        prow.append(row)
+paired = pd.DataFrame(prow); paired.to_csv("results/personalization_paired.csv", index=False)
+paired.round(3)
+"""),
+("md", """
+**Reading it.** `diff pp` is segment minus global in percentage points of CTR, with a 95% interval that accounts for both lists being scored on the same rows. An interval above zero means the segment lists win on these held-out days. The per-day columns show whether the gain holds on each of Nov 28, 29 and 30 or rests on one day. Three days is a short holdout, so read the size of the gain as rough.
 """),
 ("md", """
 **Reading it.** In the all-items campaign (80 items, the most varied audience), per-segment top-3 lists get about 29% more clicks than the global list on held-out days (0.71% vs 0.55%), and the segment list's interval sits entirely above the bandit's real click rate (0.48%). The segment and global intervals overlap, so the gain is likely but not certain. In the men's and women's campaigns (34 and 46 items), segment lists don't help; one global list is as good. The estimates rest on a few thousand held-out views per list, so the confidence intervals are wide. Treat the size of the gain as rough, and the direction as the finding.

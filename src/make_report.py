@@ -1,6 +1,6 @@
 """Builds the report (Word + PDF) from the data and the notebooks' results/*.csv.
 Run from the project folder after notebooks 01-04: python src/make_report.py
-Uses Neil's house style helpers (doc-style skill, house_doc.py)."""
+Uses the house style helpers in src/house_doc.py."""
 import os, sys, subprocess
 from pathlib import Path
 import numpy as np, pandas as pd
@@ -11,7 +11,6 @@ import statsmodels.formula.api as smf
 from statsmodels.stats.proportion import confint_proportions_2indep
 
 sys.path.insert(0, "src")
-sys.path.insert(0, os.path.expanduser("~/.claude/skills/doc-style/scripts"))
 from zozo import CAMPAIGNS
 from house_doc import (new_doc, title_block, h1, h2, para, caption, figure, save,
                        apply_chart_style, chart_figsize)
@@ -34,7 +33,7 @@ def table(doc, header, rows, widths_in=None, body_pt=9.5):
     return t
 
 OUT = Path("report/V1"); FIG = OUT / "figures"; FIG.mkdir(parents=True, exist_ok=True)
-NAME = "MGMTMSA 431_Final Project_V1.1"
+NAME = "MGMTMSA 431_Final Project_V1.2"
 apply_chart_style(plt)
 BLUE, GRAY, RED, BLACK = "#2b6cb0", "#a0aec0", "#c53030", "#1a202c"
 LABEL = {"all": "All items", "men": "Men's", "women": "Women's"}
@@ -59,6 +58,7 @@ l2d = pd.read_csv("results/robustness_l2_daily.csv")
 bh = pd.read_csv("results/robustness_bh.csv")
 coch = pd.read_csv("results/robustness_cochran.csv")
 greedy = pd.read_csv("results/robustness_greedy.csv").set_index("campaign")
+paired = pd.read_csv("results/personalization_paired.csv")
 
 ab = {}
 for c in CAMPAIGNS:
@@ -106,6 +106,37 @@ pa = pers[(pers.campaign == "all") & (pers.K == 3)].iloc[0]
 pw5 = pers[(pers.campaign == "women") & (pers.K == 5)].iloc[0]
 OR_row, OR_cl = orr.loc["row-level"], orr.loc["clustered by campaign-day"]
 G = greedy
+pp = paired[(paired.campaign == "all") & (paired.K == 3)].iloc[0]
+pp_days = [pp[c] for c in paired.columns if c.startswith("segment vs global % ")]
+
+# H4 robustness: one observation per day, and the gain in percentage points
+from scipy import stats as _st
+uf = pd.read_parquet("data/obd_clean.parquet", columns=["user_feature_0"]).user_feature_0
+H4 = {}
+for c in CAMPAIGNS:
+    s = df[df.campaign == c].assign(U=(uf[df.campaign == c] == "unknown").values)
+    g = s.groupby(["day", "U", "policy"]).click.mean().unstack()
+    lr = np.log(g["bts"] / g["random"]).unstack()
+    d = lr[False] - lr[True]
+    H4[c] = dict(p_day=_st.ttest_1samp(d, 0).pvalue, days_less=int((d > 0).sum()))
+def pts(c, grp): return ACQ.loc[(c, grp), "bandit CTR %"] - ACQ.loc[(c, grp), "Random CTR %"]
+
+# H2 check: rebuild the bandit's CTR from Random's CTR for the same item on the same day in the same slot
+def mix_share(c, keys):
+    s = df[df.campaign == c]; R_, B_ = s[s.policy == "random"], s[s.policy == "bts"]
+    ctr = R_.groupby(keys).click.mean(); m = B_.groupby(keys).size(); m = m[m.index.isin(ctr.index)]
+    return ((ctr.reindex(m.index) * m).sum() / m.sum() - R_.click.mean()) / (B_.click.mean() - R_.click.mean())
+MIX_ADJ = {c: mix_share(c, ["day", "position", "item_id"]) for c in CAMPAIGNS}
+def mix_tv(c):
+    B_ = df[(df.campaign == c) & (df.policy == "bts")]
+    m = B_.groupby("day").item_id.value_counts(normalize=True).unstack(fill_value=0)
+    return [0.5 * (m.iloc[i] - m.iloc[i + 1]).abs().sum() for i in range(len(m) - 1)]
+TV = {c: mix_tv(c) for c in CAMPAIGNS}
+def pop_corr(c):
+    R_ = df[(df.campaign == c) & (df.policy == "random")]
+    a = R_[R_.day < "2019-11-28"].groupby("item_id").click.mean(); b = R_[R_.day >= "2019-11-28"].groupby("item_id").click.mean()
+    return a.corr(b, method="spearman")
+POP = {c: pop_corr(c) for c in CAMPAIGNS}
 
 # ------------------------------------------------------------------ charts
 def savefig(fig, name):
@@ -133,7 +164,7 @@ c2 = savefig(fig, "c2_concentration.png")
 s0 = seg[(seg.campaign == "all") & (seg.feature == "user_feature_0")].sort_values("user share %", ascending=False)
 s0 = s0[s0["user share %"] > 1]
 fig, ax = plt.subplots(figsize=chart_figsize(1.8))
-names = [f"{sg_.replace('unknown', 'no profile')} ({sh:.0f}% of traffic)" for sg_, sh in zip(s0.segment, s0["user share %"])]
+names = [f"{sg_.replace('unknown', 'Group U')} ({sh:.0f}% of traffic)" for sg_, sh in zip(s0.segment, s0["user share %"])]
 ax.barh(names, s0["lift %"], color=[RED if h < 0 else GRAY for h in s0["CI high"]],
         xerr=[s0["lift %"] - s0["CI low"], s0["CI high"] - s0["lift %"]], capsize=3, height=0.6)
 ax.axvline(0, color=BLACK, lw=0.8); ax.invert_yaxis(); ax.set_xlabel("bandit lift over Random (%), 95% CI")
@@ -141,7 +172,7 @@ ax.grid(axis="y", visible=False)
 c3 = savefig(fig, "c3_segments.png")
 
 fig, ax = plt.subplots(figsize=chart_figsize(2.1)); w = 0.36
-for i, (grp, col, lab) in enumerate([("unprofiled", GRAY, "No profile data (acquisition proxy)"), ("profiled", BLUE, "Profiled visitors (retention proxy)")]):
+for i, (grp, col, lab) in enumerate([("unprofiled", GRAY, "Group U"), ("profiled", BLUE, "All other visitors")]):
     v = np.array([ACQ.loc[(c, grp), "lift %"] for c in CAMPAIGNS])
     lo = np.array([ACQ.loc[(c, grp), "CI low"] for c in CAMPAIGNS]); hi = np.array([ACQ.loc[(c, grp), "CI high"] for c in CAMPAIGNS])
     ax.bar(x + (i - .5)*w, v, w, color=col, label=lab, yerr=[v - lo, hi - v], capsize=3)
@@ -149,7 +180,7 @@ ax.set_xticks(x, [LABEL[c] for c in CAMPAIGNS]); ax.set_ylabel("bandit lift over
 ax.legend(frameon=False, loc="upper right", fontsize=9); ax.grid(axis="x", visible=False)
 c4 = savefig(fig, "c4_acq_ret.png")
 
-fig, axes = plt.subplots(1, 3, figsize=chart_figsize(2.0), sharey=True)
+fig, axes = plt.subplots(1, 3, figsize=chart_figsize(1.6), sharey=True)
 for axx, c in zip(axes, CAMPAIGNS):
     d = A.loc[c, "daily"]; lab = pd.to_datetime(d.index).strftime("%d")
     axx.plot(lab, d.random*100, color=GRAY, marker="o", ms=3, label="Random")
@@ -168,9 +199,9 @@ table(doc, ["Summary"], [[
     "Question. ZOZOTOWN's bandit recommender wins more clicks on average, but does it leave some customers behind, and would personalizing pay? "
     f"Answer. On average the bandit beats random recommendations by {p(A.loc['men','lift'],0)} to {p(A.loc['all','lift'],0)}, on every day of the test. It wins by pushing the same few popular items to everyone. "
     f"In the all-items campaign that hurts one group of customers ({l2['user share %']:.0f}% of traffic), who click {abs(l2['lift %']):.0f}% less than under random recommendations. "
-    f"Visitors with no profile data, our proxy for new customers, gain less than profiled visitors. On held-out days, a top-3 list per segment beats one list for everyone by about {pa['segment vs global %']:.0f}%. "
-    f"Recommendation. Keep the bandit, test a contextual (personalized) bandit in the all-items campaign, and keep a small random slice for offline testing. "
-    f"The bandit's extra clicks are worth about ¥{yen(extra_week, CR_MID):.0f} million a week in orders (range ¥{yen(extra_week, CR_LO):.0f} to {yen(extra_week, CR_HI):.0f} million)."]],
+    f"On held-out days, a top-3 list per segment beats one list for everyone by about {pa['segment vs global %']:.0f}% (paired 95% CI {sg(pp['diff CI low'],3)} to {sg(pp['diff CI high'],3)} percentage points), though the holdout is only three days. "
+    f"Recommendation. Keep the bandit, which adds about {round(extra_week, -3):,.0f} clicks a week over random recommendations. Test a contextual (personalized) bandit against it in the all-items campaign "
+    f"with a clear adoption rule, and keep a small random slice for offline testing."]],
     widths_in=[6.9], body_pt=10)
 _cell = doc.tables[-1].rows[1].cells[0]; _par = _cell.paragraphs[0]; _txt = _par.text
 for _r in list(_par.runs): _r._r.getparent().remove(_r._r)
@@ -197,7 +228,7 @@ para(doc, f"We use the full Open Bandit Dataset [1], which ZOZO released from th
 para(doc, "Public A/B test data from a real company is rare, so preparing this dataset was a large part of the work. Two problems needed fixing. "
      "First, 4,947 rows were exact duplicates, nearly all of them repeated click records, so we kept one row per impression. "
      "Second, one level of every user feature carries a different hash in the Random and bandit files. It is the same visitors in all four features "
-     "(35% of all-items traffic, 30% overall), most likely visitors with no profile data, and we label it \"no profile\". We matched it by its share; "
+     "(35% of all-items traffic, 30% overall). We call it Group U. It may be visitors with no profile data (new, guest or logged-out), but the hash alone can't show that. We matched it by its share; "
      "every other level has the same hash in both files. The experiment itself looks clean: Random received between 9.9% and 10.1% of traffic on every day in every campaign, "
      "and the user mix differs by at most 0.15 percentage points between the two groups (Appendix A1).")
 
@@ -206,7 +237,7 @@ table(doc, ["", "Hypothesis", "Why we expect it"], [
     ["H1", "The bandit gets a higher CTR than Random in every campaign.", "It learns which items people click and shows them more."],
     ["H2", "Its gain comes from which items it shows, not from matching items to users.", "ZOZO's bandit (Bernoulli Thompson Sampling) uses no user features, so it can only learn which items are popular overall."],
     ["H3", "The gain is the same for every customer segment (null).", "If H2 holds and everyone sees the same popular items, customers whose taste differs from the crowd should gain less."],
-    ["H4", "Visitors with no profile data gain as much as profiled visitors (null).", "New visitors' tastes may differ from the regulars whose clicks the bandit learns from."],
+    ["H4", "Group U gains as much as all other visitors (null).", "If Group U is mostly new or logged-out visitors, their tastes may differ from the regulars whose clicks the bandit learns from."],
     ["H5", "Under Random, the center slot gets more clicks than the edges.", "A common belief about layout. Random places items in slots at random, so this is testable causally."],
 ], widths_in=[0.4, 3.0, 3.5])
 
@@ -226,8 +257,8 @@ para(doc, "We estimate the lift for each level of the two main user features wit
      "Because Random shows every item with equal probability, reweighting its held-out logs gives an unbiased estimate of any new policy's CTR. "
      "This is inverse propensity weighting (IPW): each impression counts in proportion to how often the new policy would show its item, relative to how often Random did.",
      lead="Segments (H3).")
-para(doc, "We compare the lift for visitors with no profile data (a rough proxy for new or logged-out visitors) with the lift for profiled visitors, "
-     "and test whether the two differ.", lead="New vs profiled visitors (H4).")
+para(doc, "We compare the bandit's lift for Group U with the lift for all other visitors, test whether the two differ with impressions and then with days as the unit, "
+     "and compare the gain in percentage points as well as in relative terms.", lead="Group U vs other visitors (H4).")
 para(doc, "Under Random, we regress click on slot with item fixed effects, the course's fixed-effects method, and robust standard errors. "
      "Randomization already makes the slot effect causal; the item fixed effects add precision.", lead="Slot (H5).")
 
@@ -240,19 +271,22 @@ para(doc, f"The lift is {p(A.loc['all','lift'],0)} for all items (95% CI {p(A.lo
      f"(paired t-test across days, p < 0.001 in each campaign; Appendix A2). Adjusting for slot, day and campaign gives an odds ratio of {OR_cl['odds ratio']:.2f} "
      f"(95% CI {OR_cl['CI low']:.2f} to {OR_cl['CI high']:.2f} with standard errors clustered by campaign-day). This pooled ratio averages over campaigns with different lifts.")
 
-h2(doc, "5.2 It wins by finding popular items, not by personalizing (H2 supported)")
+h2(doc, "5.2 It wins mainly by finding popular items, not by personalizing (H2 supported)")
 caption(doc, "Chart 2. All items: the bandit puts 5 of its 80 items into 39% of all slots")
 figure(doc, c2)
 tops = sorted(A.top5.astype(float))
 para(doc, f"Given the bandit's item mix and Random's per-item CTRs, we would expect a CTR of {p(A.loc['all','exp'],3)} for all items, against the bandit's actual "
-     f"{p(A.loc['all','b'],3)}. Item choice explains the entire lift for all items and women's, and {p(A.loc['men','mix_share'],0)} for men's. "
+     f"{p(A.loc['all','b'],3)}. Matching each bandit impression to Random's CTR for the same item on the same day in the same slot reaches {p(MIX_ADJ['all'],0)} of the lift for all items, "
+     f"{p(MIX_ADJ['men'],0)} for men's and {p(MIX_ADJ['women'],0)} for women's ({p(A.loc['men','mix_share'],0)} for men's without that adjustment). "
+     "This is consistent with item mix explaining most or all of the lift. It is an accounting check without a confidence interval, not a causal decomposition. "
      f"The top five items take {p(tops[0],0)} to {p(tops[-1],0)} of the bandit's slots. Item price is unrelated to an item's CTR and to how often the bandit shows it "
      "(rank correlation, p = 0.20 to 0.85).")
 para(doc, f"The lecture's trade-off between exploring and exploiting shows up clearly. Against a greedy top-3 list chosen on the first four days, Random gives up "
      f"{G.loc['all','Random forgone %']:.0f}% of clicks on the held-out days in all items. The bandit gives up only {G.loc['all','bandit forgone %']:.0f}%, but the simple greedy list "
-     f"still beats it ({G.loc['all','greedy top-3 CTR %']:.2f}% vs {G.loc['all','bandit CTR %']:.2f}%): with 80 items, the bandit is still paying to explore. "
-     f"In men's the opposite happens. The bandit beats the greedy list by {abs(G.loc['men','bandit forgone %']):.0f}%, most likely because popularity shifted later in the week: the bandit kept updating, while the "
-     "fixed list could not, the failure mode of pure greedy the lecture warns about. In women's the two tie.")
+     f"still beats it ({G.loc['all','greedy top-3 CTR %']:.2f}% vs {G.loc['all','bandit CTR %']:.2f}%). One possible reason is that with 80 items the bandit is still exploring; we did not test this directly. "
+     f"In men's the opposite happens: the bandit beats the greedy list by {abs(G.loc['men','bandit forgone %']):.0f}%. A possible reason is that popularity shifted during the week. "
+     f"Two facts fit that story without proving it. The bandit's item mix did change, by {min(TV['men'])*100:.0f}% to {max(TV['men'])*100:.0f}% of slots from one day to the next, and men's items were the least stable in popularity "
+     f"(rank correlation of item CTRs between the first four and last three days {POP['men']:.2f}, against {POP['all']:.2f} for all items). In women's the two tie.")
 
 h2(doc, "5.3 Not every customer gains, and one segment loses (H3 rejected)")
 caption(doc, "Chart 3. All items: the bandit lowers clicks for one segment (user feature 0)")
@@ -261,27 +295,31 @@ para(doc, f"The lift differs across segments in {n_q} of 6 campaign-feature test
      f"of the variation in lifts is real rather than noise (I²). The sharpest case is the all-items campaign. Impressions to segment L2, {l2['user share %']:.0f}% of that campaign's traffic, "
      f"get {abs(l2['lift %']):.0f}% fewer clicks under the bandit than under Random (95% CI {ng(l2['CI low'])}% to {ng(l2['CI high'])}%), while the largest segment gains {big['lift %']:.0f}%. "
      f"The loss holds on {l2_neg} of 7 days, and it survives the multiple-testing adjustment ({n_sig} of {n_bh} segment lifts are significant; this is the only negative one). "
-     "The popular items the bandit pushes to everyone most likely don't suit these customers. The features are hashed, so we can't say who they are, but ZOZO can.")
+     "A likely reason is that the popular items the bandit pushes to everyone don't suit these customers, but we can't test that: the features are hashed, so we can't say who they are. ZOZO can.")
 caption(doc, "Table 1. Held-out CTRs: a top-3 list per segment beats one global list only in the all-items campaign")
 table(doc, ["Campaign", "Random", "Bandit (actual)", "One global top 3", "Top 3 per segment", "Segment vs global"],
       [[LABEL[r.campaign], f"{r['Random %']:.2f}%", f"{r['bandit (actual) %']:.2f}%", f"{r['global top-K %']:.2f}%",
         f"{r['segment top-K %']:.2f}%", f"{sg(r['segment vs global %'])}%"] for _, r in pers[pers.K == 3].iterrows()],
       widths_in=[1.0, 0.9, 1.2, 1.3, 1.4, 1.1])
 para(doc, f"In the all-items campaign, showing each segment its own top three items reaches {pa['segment top-K %']:.2f}% against {pa['global top-K %']:.2f}% for one global list, "
-     f"about {pa['segment vs global %']:.0f}% more, and well above the bandit's {pa['bandit (actual) %']:.2f}%. The result is the same with top-5 lists. The intervals for the segment "
-     "and global lists overlap, so the size of the gain is uncertain, but the direction matches Chart 3. In the smaller men's and women's catalogs, per-segment top-3 lists "
+     f"about {pa['segment vs global %']:.0f}% more, and well above the bandit's {pa['bandit (actual) %']:.2f}%. Because both lists are scored on the same held-out rows, we test the difference directly: "
+     f"{sg(pp['diff pp'],3)} percentage points (95% CI {sg(pp['diff CI low'],3)} to {sg(pp['diff CI high'],3)}, treating impressions as independent). "
+     f"By day the gain is {', '.join(sg(v,0)+'%' for v in pp_days)} on November 28, 29 and 30, so it holds in direction every day but is small on the last. "
+     "This is evidence from one short holdout, and it matches Chart 3. In the smaller men's and women's catalogs, per-segment top-3 lists "
      f"do not beat one global list (with top-5 lists, women's gains {pw5['segment vs global %']:.0f}%; Appendix A3).")
 
-h2(doc, "5.4 Visitors with no profile gain less (H4 rejected for all items)")
-caption(doc, "Chart 4. The bandit helps profiled visitors more than visitors with no profile data, except in men's")
+h2(doc, "5.4 Group U gains less in relative terms, but the evidence is weak (H4: suggestive only)")
+caption(doc, "Chart 4. The bandit's relative lift for Group U and for all other visitors")
 figure(doc, c4)
 u, pr = ACQ.loc[("all", "unprofiled")], ACQ.loc[("all", "profiled")]
 uw, pw = ACQ.loc[("women", "unprofiled")], ACQ.loc[("women", "profiled")]
-para(doc, f"In the all-items campaign, visitors with no profile data gain {u['lift %']:.0f}% from the bandit and profiled visitors {pr['lift %']:.0f}% "
-     f"(difference p = {u['p (lifts differ)']:.2f}). Women's shows the same direction ({uw['lift %']:.0f}% vs {pw['lift %']:.0f}%, p = {uw['p (lifts differ)']:.2f}); "
-     "men's shows no difference. The bandit learns mostly from profiled visitors, who make up two thirds of traffic, so its list fits them better. "
-     "If the no-profile group is mostly new or logged-out visitors, the bandit does less for acquisition than for retention. They still gain over Random, "
-     "and they click more often than profiled visitors under both policies, so they are worth a list of their own. Without a user ID this group is a proxy, not a measured new-customer flag.")
+para(doc, f"In the all-items campaign, Group U's CTR rises {u['lift %']:.0f}% under the bandit and other visitors' rises {pr['lift %']:.0f}%. "
+     f"The gap is significant when each impression counts as independent (p = {u['p (lifts differ)']:.2f}), but not when each day counts as one observation "
+     f"(p = {H4['all']['p_day']:.2f}; Group U gains less on {H4['all']['days_less']} of 7 days). In percentage points the gains are almost equal "
+     f"({sg(pts('all','unprofiled'),3)} vs {sg(pts('all','profiled'),3)}), because Group U clicks more to begin with. Women's leans the same way "
+     f"({uw['lift %']:.0f}% vs {pw['lift %']:.0f}%, p = {uw['p (lifts differ)']:.2f}); men's shows no difference. So the bandit adds about as many clicks for Group U as for everyone else, "
+     "but a smaller share of what they already do. If Group U is mostly new or logged-out visitors, the bandit would do a little less for acquisition than for retention, "
+     "but the data can't confirm who they are. We read H4 as suggestive, not as a finding.")
 
 h2(doc, "5.5 The slot barely matters (H5 not supported)")
 para(doc, f"For the same item, the center slot does not beat the left slot in any campaign (odds ratios {center.OR.min():.2f} to {center.OR.max():.2f}, all p > 0.3). "
@@ -297,28 +335,32 @@ para(doc, "Random's logs can score any new list offline, as Table 1 does. Scorin
 
 h1(doc, "6. Recommendations")
 para(doc, f"It beats Random in every campaign and on every day. In the all-items campaign, tune how much it explores: a greedy top-3 list beat it on the held-out days. "
-     "Keep its ability to adapt, which most likely explains its win over the fixed list in men's.", lead="1. Keep the bandit, and tune its exploration in the all-items campaign.")
+     "Keep it updating daily: in men's, where item popularity moved most, it beat the fixed list.", lead="1. Keep the bandit, and tune its exploration in the all-items campaign.")
 para(doc, f"In the all-items campaign one list for everyone loses clicks for segment L2 ({l2['user share %']:.0f}% of traffic), and a top-3 list per segment beat one global list by about "
-     f"{pa['segment vs global %']:.0f}% on held-out days. A contextual bandit that uses the user features ZOZO already has should recover those clicks. "
-     "Start with the all-items campaign, where the catalog and audience are broadest, and give visitors with no profile their own list.",
+     f"{pa['segment vs global %']:.0f}% on held-out days. A contextual bandit that uses the user features ZOZO already has may recover those clicks. "
+     "Run it as a three-arm test against the current bandit and one global top-3 list refreshed daily, with traffic split at random. "
+     "The primary metric is CTR per impression, analysed with days as the unit. Two guardrails: segment L2 must not fall below its CTR under Random, "
+     "and orders per impression, from ZOZO's own order data, must not fall. Adopt the contextual bandit if, after two weeks, its gain over the current bandit "
+     "has a 95% interval above zero and neither guardrail is breached. "
+     "Start with the all-items campaign, where the catalog and audience are broadest.",
      lead="2. Test a contextual (personalized) bandit in the all-items campaign.")
 para(doc, "The random slice is what made the held-out tests in this report possible. With it, ZOZO can screen new recommenders on past logs before risking live traffic. "
      "Whether a slice smaller than 10% is enough is worth testing.", lead="3. Keep a permanent random slice for offline testing.")
 para(doc, "Slot position barely changes clicks, so design effort is better spent on which items appear than on where.", lead="4. Spend effort on items, not slot order.")
 para(doc, f"Over the test week the widget served {len(df)/1e6:.1f} million impressions. Running all of them on the bandit instead of Random would add about "
      f"{round(extra_week, -3):,.0f} clicks a week, roughly 1,500 per million impressions. Keeping 10% of traffic on Random cost about {round(cost_control, -2):,.0f} clicks over the week. "
-     f"The data has no orders, so revenue needs two outside numbers. ZOZO reported an average order value of ¥{AOV:,} for October to December 2019, the quarter of the test; this is a company-wide figure that also covers ZOZO's smaller businesses beyond ZOZOTOWN [2]. "
-     f"For click-to-order we use {CR_MID:.0%}, close to the 2.1% visit-to-order rate estimated for ZOZOTOWN [3], with a range of {CR_LO:.0%} to {CR_HI:.0%}, the usual e-commerce range [4]. "
-     f"On that basis the bandit's extra clicks are worth about ¥{yen(extra_week, CR_MID):.1f} million a week in orders (¥{yen(extra_week, CR_LO):.1f} to {yen(extra_week, CR_HI):.1f} million), "
+     f"These click counts are the result the data supports. The data has no orders, so any yen figure is an illustration that needs two outside numbers. ZOZO reported an average order value of ¥{AOV:,} for October to December 2019, the quarter of the test; this is a company-wide figure that also covers ZOZO's smaller businesses beyond ZOZOTOWN [2]. "
+     f"We have no click-to-order rate for this widget. The closest public figure is a 2.1% visit-to-order rate for ZOZOTOWN [3]; a click on a recommendation is not a visit, "
+     f"so the true rate could be higher or lower. If {CR_MID:.0%} of extra clicks led to an order ({CR_LO:.0%} to {CR_HI:.0%}, the usual e-commerce range [4]), the bandit's extra clicks would be worth about ¥{yen(extra_week, CR_MID):.1f} million a week in orders (¥{yen(extra_week, CR_LO):.1f} to {yen(extra_week, CR_HI):.1f} million), "
      f"and the Random slice cost about ¥{yen(cost_control, CR_MID):.1f} million (¥{yen(cost_control, CR_LO):.1f} to {yen(cost_control, CR_HI):.1f} million). "
      "This is order value, not ZOZO's revenue, which is mostly a commission on it, and some of these clicks would have led to orders anyway. "
-     "These are rough orders of magnitude, not forecasts.", lead="What it is worth.")
+     "This is a scenario, not an estimate.", lead="What it might be worth (illustration).")
 
 h1(doc, "7. Limitations")
 lim = [
     "Clicks are a leading indicator of acquisition and retention, not a measure of them: the data has no orders, revenue or return visits.",
     f"There is no user ID, so standard errors can't be clustered by user. Clustering by campaign-day roughly doubles the width of the odds-ratio interval ({OR_cl['CI low']:.2f} to {OR_cl['CI high']:.2f}, against {OR_row['CI low']:.2f} to {OR_row['CI high']:.2f} without it), but the day-level test and every main result still hold.",
-    f"User features are hashed, so segments can't be described, and \"no profile\" is a proxy for new visitors. The held-out personalization test is small: in all items it compares {pa['segment held-out clicks']:.0f} with {pa['global held-out clicks']:.0f} held-out clicks.",
+    f"User features are hashed, so segments can't be described, and nothing in the data confirms who Group U is. The held-out personalization test is short: three days and {pa['segment held-out clicks']:.0f} vs {pa['global held-out clicks']:.0f} clicks in all items, with most of the gain on two of the days.",
     "The experiment ran for one week in late November 2019, a week that includes Black Friday (November 29); effects may differ at other times of year.",
 ]
 for t_ in lim:
@@ -336,7 +378,7 @@ table(doc, ["Check", "Result"], [
     ["User balance between policies", "Largest gap in any user-feature level: 0.15 percentage points"],
     ["Random propensities", "Exactly 1 / items (0.0125, 0.0294, 0.0217)"],
     ["Bandit propensities", "Down to 0.000001; 0.64% of bandit rows below 0.001"],
-    ["Hashed user features", "The no-profile level (35% of all-items, 29% of men's, 23% of women's traffic) has a different hash in each policy file and campaign; matched by share. All other levels match."],
+    ["Hashed user features", "Group U (35% of all-items, 29% of men's, 23% of women's traffic) has a different hash in each policy file and campaign; matched by share. All other levels match."],
 ], widths_in=[2.4, 4.5])
 
 h2(doc, "A2. Daily CTRs and the day-level test")
@@ -355,10 +397,15 @@ table(doc, ["Campaign", "Feature", "Segments", "Cochran's Q", "p", "I²", "Lift 
       [[LABEL[r.campaign], r.feature.replace("user_feature_", "user feature "), r.segments, f"{r.Q:.1f}", f"{r.p:.3f}", f"{r['I2 %']:.0f}%",
         r["lift range"].replace("-", MINUS)] for _, r in coch.iterrows()],
       widths_in=[0.9, 1.1, 0.8, 1.0, 0.7, 0.6, 1.8])
-para(doc, f"Benjamini-Hochberg adjustment over the {n_bh} segment lifts (the no-profile level counted once): {n_sig} significant at 5%. Top-5 lists, held out: "
+para(doc, f"Benjamini-Hochberg adjustment over the {n_bh} segment lifts (Group U counted once): {n_sig} significant at 5%. Top-5 lists, held out: "
      + "; ".join(f"{LABEL[r.campaign]} segment {r['segment top-K %']:.2f}% vs global {r['global top-K %']:.2f}% ({sg(r['segment vs global %'])}%)"
                  for _, r in pers[pers.K == 5].iterrows()) + ".")
 
+caption(doc, "Table A3. Segment lists minus one global list, scored on the same held-out rows, with each held-out day's relative gain")
+table(doc, ["Campaign", "List", "Segment minus global (points)", "Paired 95% CI", "Nov 28", "Nov 29", "Nov 30"],
+      [[LABEL[q.campaign], f"top {q.K}", sg(q['diff pp'], 3), f"{ng(q['diff CI low'],3)} to {ng(q['diff CI high'],3)}"]
+       + [(f"{sg(q[c_],0)}%" if round(q[c_]) != 0 else "0%") for c_ in paired.columns if c_.startswith("segment vs global % ")] for _, q in paired.iterrows()],
+      widths_in=[0.9, 0.7, 1.4, 1.4, 0.8, 0.8, 0.8])
 h2(doc, "A4. Slot effect under Random (logit with item fixed effects, robust SEs)")
 table(doc, ["Campaign", "Comparison", "Left CTR", "Other slot CTR", "Odds ratio", "95% CI", "p-value"], slot,
       widths_in=[0.9, 1.2, 0.8, 1.1, 0.9, 1.1, 0.8])
@@ -374,15 +421,15 @@ para(doc, "SNIPW (self-normalized IPW) rescales the weights to sum to one. The d
          f"{LABEL[r.campaign]} {r._2:.3f}% IPW vs {r._1:.3f}% actual, largest weight {r._4:,.0f}" for r in rev.itertuples(index=False)) + ".")
 
 h2(doc, "A6. Code, data and sources")
-para(doc, "All code, from download to every number in this report, is in the team repository (notebooks 01 to 04 and src/make_report.py). "
-     "The notebooks download the data from research.zozo.com themselves; the data is licensed CC BY 4.0.")
+para(doc, "All code, from download to every number here, is in the team repository (notebooks 01 to 04, src/make_report.py). The notebooks download the data (CC BY 4.0) themselves.")
 for ref in [
     "[1] Saito, Y., Aihara, S., Matsutani, M. and Narita, Y. (2021). Open Bandit Dataset and Pipeline. NeurIPS Datasets and Benchmarks Track. arXiv:2008.07146.",
     "[2] ZOZO, Inc. (2020). Financial Results Presentation, FY2019 Q4 (April 27, 2020), slide 15: average order value by quarter. corp.zozo.com/en/ir/files/pdf/2003_4Q_web_E.pdf",
-    "[3] ECDB. ZOZOTOWN transaction KPIs (conversion rate 2.1%, modelled estimate for 2025). ecdb.com/resources/sample-data/retailer/zozo/transaction-kpis",
+    "[3] ECDB. ZOZOTOWN transaction KPIs (visit-to-order conversion rate 2.1%, modelled estimate for 2025). ecdb.com/resources/sample-data/retailer/zozo/transaction-kpis",
     "[4] Stripe. Improving conversion rates for Japanese ecommerce sites (average e-commerce conversion of about 1% to 3%). stripe.com/resources/more/improving-ecommerce-conversion-rates-in-japan",
 ]:
-    para(doc, ref)
+    _p = para(doc, ref); _p.paragraph_format.space_after = house_doc.Pt(0)
+    for _r in _p.runs: _r.font.size = house_doc.Pt(9.5)
 
 docx, pdf = save(doc, OUT / f"{NAME}.docx")
 
@@ -399,5 +446,6 @@ def word_pdf(docx_path, pdf_path):
         print("Word export failed, keeping the LibreOffice PDF:", e)
         return False
 
-word_pdf(docx, pdf)
+if sys.platform == "darwin":
+    word_pdf(docx, pdf)
 print(docx, pdf)

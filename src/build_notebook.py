@@ -35,7 +35,8 @@ The course asks for one notebook that goes from raw data to output. The cell bel
 
 code("""
 import os, subprocess
-os.chdir("..")  # run everything from the project folder
+if os.path.basename(os.getcwd()) == "notebooks":
+    os.chdir("..")  # run everything from the project folder
 if not os.path.exists("data/raw/extracted/open_bandit_dataset"):
     subprocess.run(["sh", "get_data.sh"], check=True)
 if not os.path.exists("data/obd_slim.parquet"):
