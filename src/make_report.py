@@ -199,7 +199,7 @@ table(doc, ["Summary"], [[
     "Question. ZOZOTOWN's bandit recommender wins more clicks on average, but does it leave some customers behind, and would personalizing pay? "
     f"Answer. On average the bandit beats random recommendations by {p(A.loc['men','lift'],0)} to {p(A.loc['all','lift'],0)}, on every day of the test. It wins by pushing the same few popular items to everyone. "
     f"In the all-items campaign that hurts one group of customers ({l2['user share %']:.0f}% of traffic), who click {abs(l2['lift %']):.0f}% less than under random recommendations. "
-    f"On held-out days, a top-3 list per segment beats one list for everyone by about {pa['segment vs global %']:.0f}% (paired 95% CI {sg(pp['diff CI low'],3)} to {sg(pp['diff CI high'],3)} percentage points), though the holdout is only three days. "
+    f"On held-out days, a top-3 list per segment beats one list for everyone by about {pa['segment vs global %']:.0f}%, or {sg(pp['diff pp'],3)} percentage points (paired 95% CI {sg(pp['diff CI low'],3)} to {sg(pp['diff CI high'],3)}), though the holdout is only three days. "
     f"Recommendation. Keep the bandit, which adds about {round(extra_week, -3):,.0f} clicks a week over random recommendations. Test a contextual (personalized) bandit against it in the all-items campaign "
     f"with a clear adoption rule, and keep a small random slice for offline testing."]],
     widths_in=[6.9], body_pt=10)
@@ -285,7 +285,7 @@ para(doc, f"The lecture's trade-off between exploring and exploiting shows up cl
      f"{G.loc['all','Random forgone %']:.0f}% of clicks on the held-out days in all items. The bandit gives up only {G.loc['all','bandit forgone %']:.0f}%, but the simple greedy list "
      f"still beats it ({G.loc['all','greedy top-3 CTR %']:.2f}% vs {G.loc['all','bandit CTR %']:.2f}%). One possible reason is that with 80 items the bandit is still exploring; we did not test this directly. "
      f"In men's the opposite happens: the bandit beats the greedy list by {abs(G.loc['men','bandit forgone %']):.0f}%. A possible reason is that popularity shifted during the week. "
-     f"Two facts fit that story without proving it. The bandit's item mix did change, by {min(TV['men'])*100:.0f}% to {max(TV['men'])*100:.0f}% of slots from one day to the next, and men's items were the least stable in popularity "
+     f"Two facts fit that story without proving it. The bandit's men's item mix did change, by {min(TV['men'])*100:.0f}% to {max(TV['men'])*100:.0f}% of slots from one day to the next, and men's items were the least stable in popularity "
      f"(rank correlation of item CTRs between the first four and last three days {POP['men']:.2f}, against {POP['all']:.2f} for all items). In women's the two tie.")
 
 h2(doc, "5.3 Not every customer gains, and one segment loses (H3 rejected)")
@@ -306,7 +306,7 @@ para(doc, f"In the all-items campaign, showing each segment its own top three it
      f"{sg(pp['diff pp'],3)} percentage points (95% CI {sg(pp['diff CI low'],3)} to {sg(pp['diff CI high'],3)}, treating impressions as independent). "
      f"By day the gain is {', '.join(sg(v,0)+'%' for v in pp_days)} on November 28, 29 and 30, so it holds in direction every day but is small on the last. "
      "This is evidence from one short holdout, and it matches Chart 3. In the smaller men's and women's catalogs, per-segment top-3 lists "
-     f"do not beat one global list (with top-5 lists, women's gains {pw5['segment vs global %']:.0f}%; Appendix A3).")
+     f"do not beat one global list (with top-5 lists, women's gains {pw5['segment vs global %']:.0f}%, but its paired interval includes zero; Table A3).")
 
 h2(doc, "5.4 Group U gains less in relative terms, but the evidence is weak (H4: suggestive only)")
 caption(doc, "Chart 4. The bandit's relative lift for Group U and for all other visitors")
@@ -317,7 +317,7 @@ para(doc, f"In the all-items campaign, Group U's CTR rises {u['lift %']:.0f}% un
      f"The gap is significant when each impression counts as independent (p = {u['p (lifts differ)']:.2f}), but not when each day counts as one observation "
      f"(p = {H4['all']['p_day']:.2f}; Group U gains less on {H4['all']['days_less']} of 7 days). In percentage points the gains are almost equal "
      f"({sg(pts('all','unprofiled'),3)} vs {sg(pts('all','profiled'),3)}), because Group U clicks more to begin with. Women's leans the same way "
-     f"({uw['lift %']:.0f}% vs {pw['lift %']:.0f}%, p = {uw['p (lifts differ)']:.2f}); men's shows no difference. So the bandit adds about as many clicks for Group U as for everyone else, "
+     f"({uw['lift %']:.0f}% vs {pw['lift %']:.0f}%, p = {uw['p (lifts differ)']:.2f} by impression, {H4['women']['p_day']:.2f} by day); men's shows no difference. So the bandit adds about as many clicks for Group U as for everyone else, "
      "but a smaller share of what they already do. If Group U is mostly new or logged-out visitors, the bandit would do a little less for acquisition than for retention, "
      "but the data can't confirm who they are. We read H4 as suggestive, not as a finding.")
 
@@ -403,7 +403,7 @@ para(doc, f"Benjamini-Hochberg adjustment over the {n_bh} segment lifts (Group U
 
 caption(doc, "Table A3. Segment lists minus one global list, scored on the same held-out rows, with each held-out day's relative gain")
 table(doc, ["Campaign", "List", "Segment minus global (points)", "Paired 95% CI", "Nov 28", "Nov 29", "Nov 30"],
-      [[LABEL[q.campaign], f"top {q.K}", sg(q['diff pp'], 3), f"{ng(q['diff CI low'],3)} to {ng(q['diff CI high'],3)}"]
+      [[LABEL[q.campaign], f"top {q.K}", sg(q['diff pp'], 3), f"{sg(q['diff CI low'],3)} to {sg(q['diff CI high'],3)}"]
        + [(f"{sg(q[c_],0)}%" if round(q[c_]) != 0 else "0%") for c_ in paired.columns if c_.startswith("segment vs global % ")] for _, q in paired.iterrows()],
       widths_in=[0.9, 0.7, 1.4, 1.4, 0.8, 0.8, 0.8])
 h2(doc, "A4. Slot effect under Random (logit with item fixed effects, robust SEs)")
