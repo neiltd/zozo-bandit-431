@@ -111,7 +111,7 @@ def policy_value(te, top_of):
     m = sel.groupby("user_feature_0").click.agg(["mean", "size"])
     v = (m["mean"] * w.reindex(m.index)).sum()
     se = np.sqrt(((w.reindex(m.index)**2) * m["mean"]*(1-m["mean"]) / m["size"]).sum())
-    return v*100, (v-1.96*se)*100, (v+1.96*se)*100
+    return v*100, (v-1.96*se)*100, (v+1.96*se)*100, int(sel.click.sum())
 
 rows = []
 for c in CAMPAIGNS:
@@ -127,7 +127,8 @@ for c in CAMPAIGNS:
         rows.append({"campaign": c, "K": K, "Random %": te.click.mean()*100, "bandit (actual) %": bandit,
                      "global top-K %": gv[0], "global CI": f"{gv[1]:.3f}–{gv[2]:.3f}",
                      "segment top-K %": sv[0], "segment CI": f"{sv[1]:.3f}–{sv[2]:.3f}",
-                     "segment vs global %": (sv[0]/gv[0]-1)*100})
+                     "segment vs global %": (sv[0]/gv[0]-1)*100,
+                     "global held-out clicks": gv[3], "segment held-out clicks": sv[3]})
 pers = pd.DataFrame(rows); pers.to_csv("results/personalization_holdout.csv", index=False)
 pers.round(3)
 """),

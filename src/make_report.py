@@ -34,7 +34,7 @@ def table(doc, header, rows, widths_in=None, body_pt=9.5):
     return t
 
 OUT = Path("report/V1"); FIG = OUT / "figures"; FIG.mkdir(parents=True, exist_ok=True)
-NAME = "MGMTMSA 431_Final Project_V1"
+NAME = "MGMTMSA 431_Final Project_V1.1"
 apply_chart_style(plt)
 BLUE, GRAY, RED, BLACK = "#2b6cb0", "#a0aec0", "#c53030", "#1a202c"
 LABEL = {"all": "All items", "men": "Men's", "women": "Women's"}
@@ -307,7 +307,7 @@ para(doc, "The random slice is what made the held-out tests in this report possi
 para(doc, "Slot position barely changes clicks, so design effort is better spent on which items appear than on where.", lead="4. Spend effort on items, not slot order.")
 para(doc, f"Over the test week the widget served {len(df)/1e6:.1f} million impressions. Running all of them on the bandit instead of Random would add about "
      f"{round(extra_week, -3):,.0f} clicks a week, roughly 1,500 per million impressions. Keeping 10% of traffic on Random cost about {round(cost_control, -2):,.0f} clicks over the week. "
-     f"The data has no orders, so revenue needs two outside numbers. ZOZO reported an average order value of ¥{AOV:,} for October to December 2019, the quarter of the test [2]. "
+     f"The data has no orders, so revenue needs two outside numbers. ZOZO reported an average order value of ¥{AOV:,} for October to December 2019, the quarter of the test; this is a company-wide figure that also covers ZOZO's smaller businesses beyond ZOZOTOWN [2]. "
      f"For click-to-order we use {CR_MID:.0%}, close to the 2.1% visit-to-order rate estimated for ZOZOTOWN [3], with a range of {CR_LO:.0%} to {CR_HI:.0%}, the usual e-commerce range [4]. "
      f"On that basis the bandit's extra clicks are worth about ¥{yen(extra_week, CR_MID):.1f} million a week in orders (¥{yen(extra_week, CR_LO):.1f} to {yen(extra_week, CR_HI):.1f} million), "
      f"and the Random slice cost about ¥{yen(cost_control, CR_MID):.1f} million (¥{yen(cost_control, CR_LO):.1f} to {yen(cost_control, CR_HI):.1f} million). "
@@ -317,8 +317,8 @@ para(doc, f"Over the test week the widget served {len(df)/1e6:.1f} million impre
 h1(doc, "7. Limitations")
 lim = [
     "Clicks are a leading indicator of acquisition and retention, not a measure of them: the data has no orders, revenue or return visits.",
-    "There is no user ID, so standard errors can't be clustered by user. The day-level test and the campaign-day clustering widen the intervals only a little, and every main result holds.",
-    "User features are hashed, so segments can't be described, and \"no profile\" is a proxy for new visitors. The held-out personalization test is small: in all items it compares about 160 with 130 held-out clicks.",
+    f"There is no user ID, so standard errors can't be clustered by user. Clustering by campaign-day roughly doubles the width of the odds-ratio interval ({OR_cl['CI low']:.2f} to {OR_cl['CI high']:.2f}, against {OR_row['CI low']:.2f} to {OR_row['CI high']:.2f} without it), but the day-level test and every main result still hold.",
+    f"User features are hashed, so segments can't be described, and \"no profile\" is a proxy for new visitors. The held-out personalization test is small: in all items it compares {pa['segment held-out clicks']:.0f} with {pa['global held-out clicks']:.0f} held-out clicks.",
     "The experiment ran for one week in late November 2019, a week that includes Black Friday (November 29); effects may differ at other times of year.",
 ]
 for t_ in lim:
