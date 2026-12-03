@@ -24,6 +24,7 @@ python src/make_report.py
 - Notebook 01's first cell downloads the data (413 MB zip, 11 GB unzipped, from research.zozo.com) and builds `data/obd_slim.parquet`. You need about 12 GB of free disk. The download happens once.
 - `src/make_report.py` writes the report to `report/V1/` as .docx and PDF. The PDF needs LibreOffice (`soffice`); without it you get the .docx only. On a Mac with Microsoft Word it re-exports the PDF through Word for real Times New Roman.
 - `data/` is git-ignored, so never commit data.
+- A full run from a fresh clone (download, four notebooks, report) took about 2 hours on a MacBook in a test on Dec 2, 2026. Notebook 02 is the slowest notebook (about 20 minutes).
 
 ## Files
 
