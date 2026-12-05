@@ -33,7 +33,7 @@ def table(doc, header, rows, widths_in=None, body_pt=9.5):
     return t
 
 OUT = Path("report/V1"); FIG = OUT / "figures"; FIG.mkdir(parents=True, exist_ok=True)
-NAME = "MGMTMSA 431_Final Project_V1.2"
+NAME = "MGMTMSA 431_Final Project_V1.3"
 apply_chart_style(plt)
 BLUE, GRAY, RED, BLACK = "#2b6cb0", "#a0aec0", "#c53030", "#1a202c"
 LABEL = {"all": "All items", "men": "Men's", "women": "Women's"}
@@ -193,13 +193,13 @@ cA = savefig(fig, "cA_daily.png")
 doc = new_doc(line_spacing=1.0)
 title_block(doc, ["MGMTMSA 431 Internet Customer Analytics",
                   "Who wins when a recommender learns? Evidence from ZOZOTOWN"],
-            "Mohamed Ali, Thanapol Doungsaeng, Sharon Kim, Yang Liu, November 2026", size=13)
+            "Mohamed Ali, Thanapol Doungsaeng, Sharon Kim, Yang Liu, December 2026", size=13)
 
 table(doc, ["Summary"], [[
     "Question. ZOZOTOWN's bandit recommender wins more clicks on average, but does it leave some customers behind, and would personalizing pay? "
     f"Answer. On average the bandit beats random recommendations by {p(A.loc['men','lift'],0)} to {p(A.loc['all','lift'],0)}, on every day of the test. It wins by pushing the same few popular items to everyone. "
     f"In the all-items campaign that hurts one group of customers ({l2['user share %']:.0f}% of traffic), who click {abs(l2['lift %']):.0f}% less than under random recommendations. "
-    f"On held-out days, a top-3 list per segment beats one list for everyone by about {pa['segment vs global %']:.0f}%, or {sg(pp['diff pp'],3)} percentage points (paired 95% CI {sg(pp['diff CI low'],3)} to {sg(pp['diff CI high'],3)}), though the holdout is only three days. "
+    f"On held-out days, a top-3 list per segment beats one list for everyone by about {pa['segment vs global %']:.0f}%, or {sg(pp['diff pp'],3)} percentage points (paired 95% CI {sg(pp['diff CI low'],3)} to {sg(pp['diff CI high'],3)}), though the holdout is only three days. Slot position barely matters on this three-item widget: for the same item, the center slot gets no more clicks than the left. "
     f"Recommendation. Keep the bandit, which adds about {round(extra_week, -3):,.0f} clicks a week over random recommendations. Test a contextual (personalized) bandit against it in the all-items campaign "
     f"with a clear adoption rule, and keep a small random slice for offline testing."]],
     widths_in=[6.9], body_pt=10)
@@ -222,7 +222,7 @@ para(doc, "Our question goes past the average effect. A bandit that ignores who 
 h1(doc, "2. Data")
 para(doc, f"We use the full Open Bandit Dataset [1], which ZOZO released from this experiment. It has {len(df)/1e6:.1f} million rows after cleaning. "
      "Each row is one impression: one item shown in one slot, with whether the visitor clicked, the probability that the policy picked that item for that slot "
-     "(the propensity score), four hashed user features and the item's identity. The click-through rate (CTR) is clicks divided by impressions. "
+     "(the propensity score), four hashed user features and the item's ID. Each item also has four features. The paper lists price among them [1]; we take item feature 0, the only numeric one, to be price, though the data stores it standardized, so this is an inference. The slot is coded 1 to 3 for left, center and right. User features and item features 1 to 3 are hashed, and item feature 0 is standardized, so we can group visitors and items but not describe them (fields in Appendix A6). The click-through rate (CTR) is clicks divided by impressions. "
      "The test ran for 7 days (November 24 to 30, 2019, in UTC) in three separate campaigns: all items (80 items), men's (34) and women's (46). "
      "Traffic was split at random: 90% to the bandit and 10% to Random.")
 para(doc, "Public A/B test data from a real company is rare, so preparing this dataset was a large part of the work. Two problems needed fixing. "
@@ -243,7 +243,7 @@ table(doc, ["", "Hypothesis", "Why we expect it"], [
 
 h1(doc, "4. Method")
 para(doc, "Impressions were randomly assigned to the two policies, so, as in the course's A/B test framework, a direct comparison of CTRs is a causal estimate "
-     "of the bandit's effect. For each campaign we compare CTRs with a two-proportion test and report the relative lift with a 95% confidence interval. "
+     "of the bandit's effect. For each campaign we compare CTRs with a two-proportion test and report the relative lift, Lift = (CTR(bandit) − CTR(Random)) / CTR(Random), with a 95% confidence interval. "
      "The same visitor can see many impressions and the data has no user ID, so row-level standard errors are too small. We add two checks: a paired test "
      "that treats each day as one observation (7 per campaign), and a logistic regression with slot, day and campaign controls whose standard errors are clustered by campaign-day.",
      lead="A/B test (H1).")
@@ -253,9 +253,9 @@ para(doc, "We take the bandit's actual item mix and give each item the CTR it ea
      lead="Item mix (H2).")
 para(doc, "We estimate the lift for each level of the two main user features within each campaign, adjust the p-values for multiple testing (Benjamini-Hochberg), "
      "and use Cochran's Q, a standard test of whether several estimates differ by more than chance, to check whether the lifts are equal. To ask whether personalization "
-     "would pay, we pick the best three items per segment from the Random logs of November 24 to 27 and score that policy on the Random logs of November 28 to 30. "
-     "Because Random shows every item with equal probability, reweighting its held-out logs gives an unbiased estimate of any new policy's CTR. "
-     "This is inverse propensity weighting (IPW): each impression counts in proportion to how often the new policy would show its item, relative to how often Random did.",
+     "would pay, we pick the best three items per segment from the Random logs of November 24 to 27 and score that policy on the Random logs of November 28 to 30. These are held-out days: the lists are scored on days not used to build them. "
+     "Because Random shows every item with equal probability, reweighting its held-out logs gives a consistent estimate of any new policy's CTR. "
+     "This is inverse propensity weighting (IPW): each impression counts in proportion to how often the new policy would show its item, relative to how often Random did. In practice, CTR(new) = Σ_s w_s × CTR_s, where CTR_s is the click rate of held-out Random impressions in segment s whose item is on s's list, and w_s is segment s's share of held-out traffic. Because Random shows each item with probability 1/80, 1/34 or 1/46, this is the self-normalized form of IPW. A segment with fewer than 5,000 training rows uses the global list.",
      lead="Segments (H3).")
 para(doc, "We compare the bandit's lift for Group U with the lift for all other visitors, test whether the two differ with impressions and then with days as the unit, "
      "and compare the gain in percentage points as well as in relative terms.", lead="Group U vs other visitors (H4).")
@@ -279,18 +279,22 @@ para(doc, f"Given the bandit's item mix and Random's per-item CTRs, we would exp
      f"{p(A.loc['all','b'],3)}. Matching each bandit impression to Random's CTR for the same item on the same day in the same slot reaches {p(MIX_ADJ['all'],0)} of the lift for all items, "
      f"{p(MIX_ADJ['men'],0)} for men's and {p(MIX_ADJ['women'],0)} for women's ({p(A.loc['men','mix_share'],0)} for men's without that adjustment). "
      "This is consistent with item mix explaining most or all of the lift. It is an accounting check without a confidence interval, not a causal decomposition. "
-     f"The top five items take {p(tops[0],0)} to {p(tops[-1],0)} of the bandit's slots. Item price is unrelated to an item's CTR and to how often the bandit shows it "
+     f"The top five items take {p(tops[0],0)} to {p(tops[-1],0)} of the bandit's slots. Item feature 0 (likely price) is unrelated to an item's CTR and to how often the bandit shows it "
      "(rank correlation, p = 0.20 to 0.85).")
 para(doc, f"The lecture's trade-off between exploring and exploiting shows up clearly. Against a greedy top-3 list chosen on the first four days, Random gives up "
      f"{G.loc['all','Random forgone %']:.0f}% of clicks on the held-out days in all items. The bandit gives up only {G.loc['all','bandit forgone %']:.0f}%, but the simple greedy list "
-     f"still beats it ({G.loc['all','greedy top-3 CTR %']:.2f}% vs {G.loc['all','bandit CTR %']:.2f}%). One possible reason is that with 80 items the bandit is still exploring; we did not test this directly. "
-     f"In men's the opposite happens: the bandit beats the greedy list by {abs(G.loc['men','bandit forgone %']):.0f}%. A possible reason is that popularity shifted during the week. "
+     f"still beats it ({G.loc['all','greedy top-3 CTR %']:.2f}% vs {G.loc['all','bandit CTR %']:.2f}%). One possible reason is that with 80 items the bandit is still exploring: {p(1-A.loc['all','top5'],0)} of its slots go to items outside its top five, though that could also be moderately popular items; we did not test this directly. "
+     f"In men's (34 items) the opposite happens: the bandit beats the greedy list by {abs(G.loc['men','bandit forgone %']):.0f}%. A possible reason is that popularity shifted during the week. "
      f"Two facts fit that story without proving it. The bandit's men's item mix did change, by {min(TV['men'])*100:.0f}% to {max(TV['men'])*100:.0f}% of slots from one day to the next, and men's items were the least stable in popularity "
      f"(rank correlation of item CTRs between the first four and last three days {POP['men']:.2f}, against {POP['all']:.2f} for all items). In women's the two tie.")
 
 h2(doc, "5.3 Not every customer gains, and one segment loses (H3 rejected)")
 caption(doc, "Chart 3. All items: the bandit lowers clicks for one segment (user feature 0)")
 figure(doc, c3)
+_small = seg[(seg.campaign == "all") & (seg.feature == "user_feature_0") & (seg["user share %"] <= 1)]
+para(doc, "L1 and L2 are our labels for levels of user feature 0; ZOZO hashed the real values. The chart leaves out "
+     + "; ".join(f"segment {r.segment} ({r['user share %']:.1f}% of traffic, lift {r['lift %']:.0f}%)" for _, r in _small.iterrows())
+     + ", which is too small to show; its lift is the upper end of the all-items range in Appendix A3.")
 para(doc, f"The lift differs across segments in {n_q} of 6 campaign-feature tests (Cochran's Q, p < 0.05), and the differences are large: between {i2_lo:.0f}% and {i2_hi:.0f}% "
      f"of the variation in lifts is real rather than noise (I²). The sharpest case is the all-items campaign. Impressions to segment L2, {l2['user share %']:.0f}% of that campaign's traffic, "
      f"get {abs(l2['lift %']):.0f}% fewer clicks under the bandit than under Random (95% CI {ng(l2['CI low'])}% to {ng(l2['CI high'])}%), while the largest segment gains {big['lift %']:.0f}%. "
@@ -321,11 +325,12 @@ para(doc, f"In the all-items campaign, Group U's CTR rises {u['lift %']:.0f}% un
      "but a smaller share of what they already do. If Group U is mostly new or logged-out visitors, the bandit would do a little less for acquisition than for retention, "
      "but the data can't confirm who they are. We read H4 as suggestive, not as a finding.")
 
-h2(doc, "5.5 The slot barely matters (H5 not supported)")
+h2(doc, "5.5 The slot barely matters in a three-item widget (H5 not supported)")
 para(doc, f"For the same item, the center slot does not beat the left slot in any campaign (odds ratios {center.OR.min():.2f} to {center.OR.max():.2f}, all p > 0.3). "
      f"The upper ends of the 95% intervals rule out a center-slot gain larger than about {(center.hi.max()-1)*100:.0f}%. The one difference is the right slot in the men's campaign, "
      f"with {(1-menR.OR)*100:.0f}% lower odds of a click (p = {menR.p:.3f}), which just survives a Bonferroni correction for six tests (Appendix A4). "
-     "Moving items between slots won't raise clicks much on this widget.")
+     "Ranked lists such as search results are a different setting: people scan from the top and lower slots may sit below the fold. "
+     "Here the three slots sit side by side [1, Figure 1], which may be why position changes little. Moving items between slots won't raise clicks much on this widget.")
 
 h2(doc, "5.6 What the random slice is worth")
 para(doc, "Random's logs can score any new list offline, as Table 1 does. Scoring the bandit itself from Random's logs, the off-policy benchmark of [1], lands within 1% "
@@ -365,6 +370,16 @@ lim = [
 ]
 for t_ in lim:
     house_doc.bullet(doc, t_)
+
+h1(doc, "References")
+for ref in [
+    "[1] Saito, Y., Aihara, S., Matsutani, M. and Narita, Y. (2021). Open Bandit Dataset and Pipeline. NeurIPS Datasets and Benchmarks Track. arXiv:2008.07146.",
+    "[2] ZOZO, Inc. (2020). Financial Results Presentation, FY2019 Q4 (April 27, 2020), slide 15: average order value by quarter. corp.zozo.com/en/ir/files/pdf/2003_4Q_web_E.pdf",
+    "[3] ECDB. ZOZOTOWN transaction KPIs (visit-to-order conversion rate 2.1%, modelled estimate for 2025). ecdb.com/resources/sample-data/retailer/zozo/transaction-kpis",
+    "[4] Stripe. Improving conversion rates for Japanese ecommerce sites (average e-commerce conversion of about 1% to 3%). stripe.com/resources/more/improving-ecommerce-conversion-rates-in-japan",
+]:
+    _p = para(doc, ref); _p.paragraph_format.space_after = house_doc.Pt(0)
+    for _r in _p.runs: _r.font.size = house_doc.Pt(9.5)
 
 # ------------------------------------------------------------------ appendix
 doc.add_page_break()
@@ -420,16 +435,18 @@ para(doc, "SNIPW (self-normalized IPW) rescales the weights to sum to one. The d
      "Reverse direction (Random's CTR from bandit logs): " + "; ".join(
          f"{LABEL[r.campaign]} {r._2:.3f}% IPW vs {r._1:.3f}% actual, largest weight {r._4:,.0f}" for r in rev.itertuples(index=False)) + ".")
 
-h2(doc, "A6. Code, data and sources")
-para(doc, "All code, from download to every number here, is in the team repository (notebooks 01 to 04, src/make_report.py). The notebooks download the data (CC BY 4.0) themselves.")
-for ref in [
-    "[1] Saito, Y., Aihara, S., Matsutani, M. and Narita, Y. (2021). Open Bandit Dataset and Pipeline. NeurIPS Datasets and Benchmarks Track. arXiv:2008.07146.",
-    "[2] ZOZO, Inc. (2020). Financial Results Presentation, FY2019 Q4 (April 27, 2020), slide 15: average order value by quarter. corp.zozo.com/en/ir/files/pdf/2003_4Q_web_E.pdf",
-    "[3] ECDB. ZOZOTOWN transaction KPIs (visit-to-order conversion rate 2.1%, modelled estimate for 2025). ecdb.com/resources/sample-data/retailer/zozo/transaction-kpis",
-    "[4] Stripe. Improving conversion rates for Japanese ecommerce sites (average e-commerce conversion of about 1% to 3%). stripe.com/resources/more/improving-ecommerce-conversion-rates-in-japan",
-]:
-    _p = para(doc, ref); _p.paragraph_format.space_after = house_doc.Pt(0)
-    for _r in _p.runs: _r.font.size = house_doc.Pt(9.5)
+h2(doc, "A6. Code and data")
+para(doc, "All code, from download to every number here, is in the team repository, github.com/neiltd/zozo-bandit-431 (private; the full code is sent to the TA with this report). It runs as notebooks 01 to 04, then src/make_report.py. "
+     "The notebooks download the data (CC BY 4.0, 413 MB) themselves from research.zozo.com/data_release/open_bandit_dataset.zip (data page: research.zozo.com/data.html). "
+     "The data comes as six log files, one per policy (Random, bandit) and campaign (all, men's, women's), each with an item file; policy and campaign come from the file, not a column.")
+table(doc, ["Field", "What it holds"], [
+    ["timestamp, click", "Time of the impression (UTC); 1 if the visitor clicked, else 0"],
+    ["item_id, position", "Item index (the real item is hidden); slot, 1 = left, 2 = center, 3 = right"],
+    ["propensity_score", "Probability that the policy picked this item for this slot"],
+    ["user_feature_0 to 3", "Visitor features, hashed"],
+    ["user-item_affinity_*", "One score per item for this visitor (not used)"],
+    ["item_feature_0 to 3 (item file)", "Feature 0 numeric and standardized, taken to be price; 1 to 3 are categories, hashed"],
+], widths_in=[2.3, 4.6], body_pt=9)
 
 docx, pdf = save(doc, OUT / f"{NAME}.docx")
 
